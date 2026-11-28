@@ -30,15 +30,28 @@ public class CheckinReceiver extends BroadcastReceiver {
         final PendingResult pendingResult = goAsync();
         final boolean isRetry = intent != null
                 && AutoScheduler.ACTION_NETWORK_RETRY.equals(intent.getAction());
+        final boolean isWatchdog = intent != null
+                && AutoScheduler.ACTION_WATCHDOG.equals(intent.getAction());
         final int retryCount = isRetry
                 ? intent.getIntExtra(AutoScheduler.EXTRA_RETRY_COUNT, 0) : 0;
+        // 看门狗：主闹钟今天已经启动过一轮就直接退场，不重复签到、不发通知。
+        if (isWatchdog && AccountStore.today().equals(Prefs.lastScheduledRunDate(app))) {
+            try {
+                AutoScheduler.rescheduleWatchdog(app);
+            } catch (Exception ignored) {
+            }
+            pendingResult.finish();
+            return;
+        }
         // 全局轮锁：手动 / 首开 / 定时 / 补签同一时间只允许一轮，避免重复 claim 触发 429。
         final boolean roundStarted = CheckinEngine.beginRound();
         if (!roundStarted) {
-            // 被其它轮顺延：每日闹钟仍要排下一天，避免明天不再触发。
-            if (!isRetry) {
+            // 被其它轮顺延：每日闹钟仍要排下一天，避免明天不再触发；
+            // 看门狗只管自己下一次，不去挪正在执行的主闹钟计划。
+            if (isWatchdog || !isRetry) {
                 try {
-                    AutoScheduler.rescheduleForce(app);
+                    if (isWatchdog) AutoScheduler.rescheduleWatchdog(app);
+                    else AutoScheduler.rescheduleForce(app);
                 } catch (Exception ignored) {
                 }
             }
@@ -56,6 +69,13 @@ public class CheckinReceiver extends BroadcastReceiver {
         } catch (Exception ignored) {
         }
 
+        // 主闹钟 / 看门狗只要启动了一轮，就记下今天已执行，避免彼此重复补跑。
+        if (!isRetry) {
+            try {
+                Prefs.setLastScheduledRunDate(app, AccountStore.today());
+            } catch (Exception ignored) {
+            }
+        }
         final PowerManager.WakeLock lock = wl;
         new Thread() {
             @Override
@@ -115,14 +135,20 @@ public class CheckinReceiver extends BroadcastReceiver {
                     if (total > 0) {
                         notifyResult(app, claimed, failed, deferred, gained, remaining,
                                 okNames.toString(), networkFailed, retryableFailed,
-                                retryScheduled, retryCount + 1);
+                                retryScheduled, retryCount + 1, isWatchdog);
                     }
                 } catch (Exception ignored) {
                 } finally {
                     try {
                         if (!isRetry) {
-                            // 正常每日闹钟执行完强制排下一天；补签闹钟使用独立请求码，不覆盖它。
-                            AutoScheduler.rescheduleForce(app);
+                            if (isWatchdog) {
+                                // 看门狗只负责自己下一次，不碰主闹钟，避免把主闹钟计划时间来回挪。
+                                AutoScheduler.rescheduleWatchdog(app);
+                            } else {
+                                // 正常每日闹钟执行完强制排下一天（含看门狗）；
+                                // 补签闹钟使用独立请求码，不覆盖它们。
+                                AutoScheduler.rescheduleForce(app);
+                            }
                         }
                     } catch (Exception ignored) {
                     }
@@ -137,7 +163,7 @@ public class CheckinReceiver extends BroadcastReceiver {
     private void notifyResult(Context ctx, int claimed, int failed, int deferred,
                               double gained, double remaining, String names,
                               boolean networkFailed, boolean retryableFailed,
-                              boolean retryScheduled, int retryCount) {
+                              boolean retryScheduled, int retryCount, boolean fallback) {
         try {
             if (!Prefs.notifyEnabled(ctx)) return;
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -165,6 +191,9 @@ public class CheckinReceiver extends BroadcastReceiver {
             } else {
                 title = "今日已签到";
                 text = "所有账号今日均已签到，当前剩余 " + fmt(remaining) + " 积分";
+            }
+            if (fallback) {
+                title = "定时未执行，已补跑 · " + title;
             }
             if (networkFailed || retryableFailed) {
                 if (retryScheduled) {

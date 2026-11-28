@@ -47,7 +47,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class MainActivity extends Activity {
 
     /** 版本号（设置页「关于」也会用到）。 */
-    public static final String VERSION = "2.4.5";
+    public static final String VERSION = "2.4.6";
 
     private static final int REQ_LOGIN = 2001;
 
@@ -63,6 +63,9 @@ public class MainActivity extends Activity {
 
     private AccountStore store;
     private ExecutorService executor;
+    /** 首开保活专用单线程：必须在首开签到之前完成，避免两条链路同时换 token。 */
+    private ExecutorService firstOpenExecutor;
+    private boolean keepAlivePending = false;
 
     private LinearLayout accountList;
     private View emptyView;
@@ -96,6 +99,7 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         store = AccountStore.get(this);
         executor = Executors.newFixedThreadPool(3);
+        firstOpenExecutor = Executors.newSingleThreadExecutor();
         bindViews();
         applyStaticText();
         bindActions();
@@ -111,7 +115,11 @@ public class MainActivity extends Activity {
         // 跨零点后日期要更新
         applyStaticText();
         loadAccounts();
-        maybeFirstOpenCheckin();
+        // 原版 v1.4.9 起把凭证保活改为「每天首次打开触发」：后台定时在国产 ROM 上不可靠。
+        // 本版移植该策略，03:30 闹钟保留为兜底；这里静默执行，不弹 Toast。
+        boolean keepAliveQueued = maybeFirstOpenKeepAlive();
+        // 保活正在跑时不能在它完成前提交签到，否则两条链路会同时换 token。
+        if (!keepAliveQueued && !keepAlivePending) maybeFirstOpenCheckin();
     }
 
     @Override
@@ -120,6 +128,13 @@ public class MainActivity extends Activity {
         if (roundActive) {
             CheckinEngine.endRound();
             roundActive = false;
+        }
+        if (firstOpenExecutor != null) {
+            try {
+                firstOpenExecutor.shutdown();
+            } catch (Throwable ignored) {
+            }
+            firstOpenExecutor = null;
         }
         if (executor != null) {
             try {
@@ -583,6 +598,53 @@ public class MainActivity extends Activity {
                 tvCheckinAll.setText(R.string.checkin_all);
             }
         }
+    }
+
+    /**
+     * 每天首次打开 App 时静默换一次登录凭证（移植自原版 v1.4.9 的首开保活策略）。
+     * 只有存在可刷新账号时才占用当日标记；失败不提示、不弹系统框，
+     * 03:30 的定时保活仍然存在，作为这条链路的兜底。
+     */
+    private boolean maybeFirstOpenKeepAlive() {
+        if (keepAlivePending) return true;
+        if (!Prefs.keepAliveEnabled(this)) return false;
+        if (store == null || store.accounts().isEmpty()) return false;
+        String today = AccountStore.today();
+        if (today.equals(Prefs.lastKeepAliveDate(this))) return false;
+        boolean refreshable = false;
+        for (AccountStore.Account a : store.accounts()) {
+            if (Prefs.isExcluded(this, a.id)) continue;
+            if (a.refreshToken != null && a.refreshToken.length() >= 10) {
+                refreshable = true;
+                break;
+            }
+        }
+        if (!refreshable) return false;
+        final ExecutorService ex = firstOpenExecutor;
+        if (ex == null) return false;
+        // 先标记，防止 onResume 重入时重复换凭证（与原版一致）
+        Prefs.setLastKeepAliveDate(this, today);
+        keepAlivePending = true;
+        ex.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    KeepAliveHelper.runOnce(getApplicationContext());
+                } catch (Throwable ignored) {
+                }
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        keepAlivePending = false;
+                        if (destroyed) return;
+                        loadAccounts();
+                        // 保活结束后再提交首开签到，顺序与原版单线程池一致
+                        maybeFirstOpenCheckin();
+                    }
+                });
+            }
+        });
+        return true;
     }
 
     /** 每日首次打开自动签到。 */

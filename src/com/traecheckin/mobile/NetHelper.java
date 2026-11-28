@@ -5,9 +5,13 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
+import android.net.NetworkRequest;
 import android.os.Build;
 
 import org.json.JSONObject;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** 网络就绪预检与网络错误归类；不替代真实 HTTPS 请求。 */
 public final class NetHelper {
@@ -40,10 +44,58 @@ public final class NetHelper {
         }
     }
 
-    /** 自动/手动签到前的短暂等待；只等待系统恢复网络，不伪造业务结果。 */
+    /**
+     * 签到前等待网络就绪。等价于原版 WorkManager 的 NetworkType.CONNECTED 约束，
+     * 但用 Android SDK 自带的 NetworkCallback 实现，不引入 androidx。
+     *
+     * 回调比 2 秒轮询更早感知 Wi-Fi / 数据恢复，也减少后台唤醒次数；
+     * 到时仍未联网就如实返回 false，交给有限重试与补签闹钟处理。
+     */
     public static boolean awaitNetwork(Context ctx, long maxWaitMs) {
         if (isConnected(ctx)) return true;
-        long deadline = System.currentTimeMillis() + Math.max(0L, maxWaitMs);
+        if (maxWaitMs <= 0) return false;
+        if (Build.VERSION.SDK_INT < 23) return pollNetwork(ctx, maxWaitMs);
+
+        ConnectivityManager cm = (ConnectivityManager) ctx.getApplicationContext()
+                .getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        final CountDownLatch ready = new CountDownLatch(1);
+        NetworkRequest request = new NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build();
+        ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) {
+                ready.countDown();
+            }
+        };
+        boolean registered = false;
+        try {
+            cm.registerNetworkCallback(request, callback);
+            registered = true;
+        } catch (Throwable ignored) {
+        }
+        if (registered) {
+            try {
+                ready.await(maxWaitMs, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    cm.unregisterNetworkCallback(callback);
+                } catch (Throwable ignored) {
+                }
+            }
+            return isConnected(ctx);
+        }
+        return pollNetwork(ctx, maxWaitMs);
+    }
+
+    /** 老设备 / 回调注册失败时的轮询兜底。 */
+    private static boolean pollNetwork(Context ctx, long maxWaitMs) {
+        long deadline = System.currentTimeMillis() + maxWaitMs;
         while (System.currentTimeMillis() < deadline) {
             try {
                 Thread.sleep(2000L);

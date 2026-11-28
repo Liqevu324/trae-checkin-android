@@ -7,7 +7,7 @@
 ![minSdk 24](https://img.shields.io/badge/minSdk-24-green.svg)
 ![Java 8](https://img.shields.io/badge/Java-8-orange.svg)
 ![零第三方依赖](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
-![version 2.4.5](https://img.shields.io/badge/version-2.4.5-lightgrey.svg)
+![version 2.4.6](https://img.shields.io/badge/version-2.4.6-lightgrey.svg)
 ![Build](https://github.com/Liqevu324/trae-checkin-android/actions/workflows/build.yml/badge.svg)
 
 > **重要声明（请务必先读）**
@@ -65,21 +65,21 @@
 
 ## 下载安装
 
-**最新版本 v2.4.5，安装即用。**
+**最新版本 v2.4.6，安装即用。**
 
-- [**下载 TraeCheckin-2.4.5.apk**](https://github.com/Liqevu324/trae-checkin-android/releases/latest)
+- [**下载 TraeCheckin-2.4.6.apk**](https://github.com/Liqevu324/trae-checkin-android/releases/latest)
 - 要求 Android 7.0+（minSdk 24）。
-- 可直接覆盖安装 v2.4.4 / 2.4.3 / 2.4.2 / 2.4.1 / 2.4.0 / 2.3.0 / 2.2.0：签名证书一致，账号、签到记录、
+- 可直接覆盖安装 v2.4.5 / 2.4.4 / 2.4.3 / 2.4.2 / 2.4.1 / 2.4.0 / 2.3.0 / 2.2.0：签名证书一致，账号、签到记录、
   手动设置的设备号与设置全部保留。
 - 从源码自行构建的 APK 签名不同，需先卸载旧版（会清空本地数据）。
-- 安装包 SHA256：`63c898fc3a7a8d2f6caabd6f7c4070e8596dfe5a3fe5f7763105bd56f20140ca`
+- 安装包 SHA256：`e2c42c1197a760ca47a980881fabf45810add4c49cc53216644e59673bb1be64`
 - 签名证书 SHA256：`6f53acbfb3dc6723db5239232a1b039d003e30387727844956c6061882b824b3`
-- 历史版本 2.2.0–2.4.4 已同步发布在 [Releases](https://github.com/Liqevu324/trae-checkin-android/releases)；
+- 历史版本 2.2.0–2.4.5 已同步发布在 [Releases](https://github.com/Liqevu324/trae-checkin-android/releases)；
   版本顺序、SHA256 与安装建议见 [`docs/APK-ARCHIVE.md`](docs/APK-ARCHIVE.md)。
 
 ```bash
-sha256sum TraeCheckin-2.4.5.apk
-apksigner verify --print-certs TraeCheckin-2.4.5.apk
+sha256sum TraeCheckin-2.4.6.apk
+apksigner verify --print-certs TraeCheckin-2.4.6.apk
 ```
 
 更详细的校验值与签名信息见 [`docs/SHA256SUMS.txt`](docs/SHA256SUMS.txt) 与
@@ -98,7 +98,9 @@ apksigner verify --print-certs TraeCheckin-2.4.5.apk
 - **限流与并发保护**：定时 / 首开 / 手动 / 补签串行执行，单账号互斥；HTTP 408 / 429 / 5xx 做一次 20 秒退避，
   仍失败归为可重试并自动补签，避免 429 / 3004
 - **首次打开自动签到**：作为定时任务被系统杀掉时的兜底
-- **每日凭证保活**：每天 03:30 自动换新一次登录凭证，避免到点签到时 token 过期
+- **每日凭证保活**：每天 03:30 自动换新一次登录凭证；v2.4.6 起每天首次打开 App 也会静默换一次（移植自原版），
+  两条通道都不弹通知
+- **看门狗补跑**：主闹钟之后 15 分钟设一道独立闹钟，主闹钟被 ROM 丢弃时才补跑；正常时不重复签到、不产生第二条通知
 - **签到配置**：自定义签到时间、随机延迟（避免固定时间集中请求）、按账号排除自动签到
 - **账号导入 / 导出**：JSON 文本迁移账号，导入只追加不覆盖；导出前会给出凭据安全提示
 - **内置文档**：使用说明书、隐私协议、用户协议与免责声明、开源许可与致谢，设置页可直接查看
@@ -280,7 +282,8 @@ trae-checkin-android/
     ├── Notice.java                # 系统通知统一出口
     ├── AutoScheduler.java         # AlarmManager 定时调度（签到 + 凭证保活 + 补签）
     ├── CheckinReceiver.java       # 定时签到执行（goAsync + 补签）+ 通知
-    ├── MaintenanceReceiver.java   # 每日 03:30 凭证保活
+    ├── KeepAliveHelper.java       # 首开静默凭证保活（移植自原版）+ 闹钟完整性自检
+    ├── MaintenanceReceiver.java   # 每日 03:30 凭证保活（兜底）
     ├── BootReceiver.java          # 开机 / 更新后恢复闹钟
     ├── CheckinEngine.java         # 签到执行引擎（换号重试 / 回查确认 / 网络补签）
     ├── CheckinResult.java         # 纯 Java 成功判据（便于真值表测试）
@@ -344,11 +347,12 @@ trae-checkin-android/
 | 2.4.3 | 11 | 修「断网漏签」：`NetHelper` 网络预检、网络错误 3 次退避重试、失败后 15 / 30 / 60 分钟自动补签（最多 3 次）、多账号断网统一交给补签、`CheckinReceiver` 改 `goAsync()` + 20 分钟 WakeLock、修复 `thread interrupted`、日志区分网络 / 业务错误；新增 `ACCESS_NETWORK_STATE` |
 | 2.4.4 | 12 | 修「重新登录后 9074」：重新登录原样沿用旧 `device_id` / `machine_id`（手动、自动都沿用），只有新账号才生成新号；新增 `device_id_verified`，成功领取后锁定设备号；已验证号 / 手动号遇 9074 不再自动换号；设备号变化强制清零；新增/导入避免非法号和撞号；日志新增 `device_verified` |
 | 2.4.5 | 13 | 修「自动签到偶发 429/3004」：全局签到轮互斥 + 单账号 RUNNING，定时 / 首开 / 手动 / 补签不再并发重复 claim；HTTP 408/429/5xx 与网络错误改为 2 次尝试、20 秒退避；429/3004/拥塞文案归为可重试并自动补签；通知区分「网络或限流异常」 |
+| 2.4.6 | 14 | 保活增强：移植原版「首开静默换凭证」；网络等待改 NetworkCallback；新增看门狗闹钟（主闹钟被吞才补跑，正常时不重复通知）+ 开 App 闹钟自检 + 时间/时区变更重排；零第三方依赖，无前台服务 / 常驻通知 |
 
 > 1.0.0 / 2.0.0 据早期构建记录补充，未写入正式 `CHANGELOG.md`；2.1.0 起来自 `CHANGELOG.md`。
-> 2.2.0 到 2.4.5 使用同一把签名私钥，可直接覆盖安装；1.0.0 / 2.0.0 / 2.1.x 的 APK 未保留。
+> 2.2.0 到 2.4.6 使用同一把签名私钥，可直接覆盖安装；1.0.0 / 2.0.0 / 2.1.x 的 APK 未保留。
 
-主线：1.0 验证想法（WebView / HTML）→ 2.0 重写原生 → 2.1.x 修登录、假成功与日志 → 2.2.0 换官方 SOLO OAuth → 2.3.0 攻克 9074 → 2.4.0 做好界面与设置 → 2.4.1 / 2.4.2 精简与开源收尾 → 2.4.3 补网络容错与自动补签 → 2.4.4 修设备号绑定 → 2.4.5 修并发与 429 限流。
+主线：1.0 验证想法（WebView / HTML）→ 2.0 重写原生 → 2.1.x 修登录、假成功与日志 → 2.2.0 换官方 SOLO OAuth → 2.3.0 攻克 9074 → 2.4.0 做好界面与设置 → 2.4.1 / 2.4.2 精简与开源收尾 → 2.4.3 补网络容错与自动补签 → 2.4.4 修设备号绑定 → 2.4.5 修并发与 429 限流 → 2.4.6 增强保活（首开凭证保活 / 看门狗 / 闹钟自检）。
 
 ### v2.4.3 更新详情
 
@@ -379,6 +383,21 @@ trae-checkin-android/
 - **可重试归类**：429 / 3004 / 「当前参与用户太多 / 频繁 / 限流」不再记终局失败，而是标记 `retryable`，交给 15 / 30 / 60 分钟补签；通知区分「网络或限流异常」。
 - **未变**：登录、设备号、签到请求体、积分、日志、设置与界面保持 2.4.4 行为。
 
+### v2.4.6 更新详情
+
+- **问题背景**：原版 v1.5.1 用 WorkManager 的唯一任务 + 网络约束 + APPEND 续排保障定时任务不中断；
+  国产 ROM 的后台定时并不可靠，本项目坚持零第三方依赖，需在 AlarmManager 上做等价增强。
+  完整逐项对照见 [保活研究报告](docs/KEEPALIVE-RESEARCH.md)。
+- **首开静默凭证保活**（移植原版）：每天首次打开 App 时静默换一次凭证，专用单线程保证「先换凭证、再首开签到」，
+  不弹 Toast / 系统框；03:30 的 `MaintenanceReceiver` 保留为兜底。
+- **网络等待改 NetworkCallback**：网络恢复的瞬间继续等待中的签到，15 秒上限与老设备轮询兜底保留，等价原版网络约束。
+- **看门狗闹钟**：主闹钟（含随机延迟）后 15 分钟触发，独立请求码 `1004`；主闹钟当天已跑过就直接退出，
+  不重复签到、不产生第二条通知，只有主闹钟被 ROM 丢弃时才补跑。
+- **闹钟完整性自检**：开 App 时发现预计触发时刻已过去 5 分钟以上且当天无执行标记，判定被吞并强制重排。
+- **时间 / 时区变更重排**：`BootReceiver` 增加 `TIME_SET` / `TIMEZONE_CHANGED`。
+- **无新增打扰**：无前台服务、无常驻通知、无悬浮窗、无 `setAlarmClock` 常驻图标；未改动登录、签到、设备号、积分与界面；
+  签名证书不变，**可直接覆盖 2.4.5 及更低版本**。
+
 ## FAQ
 
 **Q：自动签到提示 429 / 3004 怎么办？**
@@ -408,12 +427,20 @@ A：支持个人多账号管理；不支持代签、批量注册、多租户或�
 **Q：为什么安装包只有约 200 KB？**
 A：项目不使用 androidx / Material / 任何第三方库，纯 Android SDK 实现，所以 APK 很小。
 
+**Q：v2.4.6 的「看门狗」会让我收到两条签到通知吗？**
+A：不会。看门狗只是保险：主闹钟当天已执行过就直接退出，不重复签到、不发第二条通知；
+只有主闹钟被系统丢弃时才会补跑一次。
+
+**Q：从 v2.4.5 升级到 v2.4.6 会丢账号吗？**
+A：不会。两者签名证书完全一致（SHA-256 `6f53acbf…824b3`），versionCode 由 13 升到 14，
+可直接覆盖安装，账号、日志、设备号与设置全部保留。
+
 ## 用户文档
 
 - [排障手册](docs/TROUBLESHOOTING.md)：9074 / 9095 / 1001 / 9004、登录弹窗、WebView、断网补签、通知、定时任务。
 - [迁移与备份](docs/MIGRATION.md)：导出 / 导入账号、换机、卸载前备份、设备号保留。
 - [兼容性说明](docs/COMPATIBILITY.md)：Android 版本、国产 ROM 后台设置、WebView 要求。
-- [APK 归档与校验](docs/APK-ARCHIVE.md)：2.2.0 → 2.4.3 的 SHA256、签名、安装顺序。
+- [APK 归档与校验](docs/APK-ARCHIVE.md)：2.2.0 → 2.4.6 的 SHA256、签名、安装顺序。
 - [English README](README.en.md)：English overview and download.
 
 ## 相关项目
@@ -483,5 +510,5 @@ A：项目不使用 androidx / Material / 任何第三方库，纯 Android SDK �
 [第三方声明](THIRD-PARTY-NOTICES.md) · [AI 使用声明](AI-USAGE.md) ·
 [安全政策](SECURITY.md) · [贡献指南](CONTRIBUTING.md) · [更新日志](CHANGELOG.md) ·
 [排障手册](docs/TROUBLESHOOTING.md) · [迁移与备份](docs/MIGRATION.md) ·
-[兼容性说明](docs/COMPATIBILITY.md) · [Release Notes](docs/RELEASE_NOTES_v2.4.5.md) ·
+[兼容性说明](docs/COMPATIBILITY.md) · [Release Notes](docs/RELEASE_NOTES_v2.4.6.md) ·
 [行为准则](CODE_OF_CONDUCT.md) · [APK 归档与校验](docs/APK-ARCHIVE.md) · [English](README.en.md)

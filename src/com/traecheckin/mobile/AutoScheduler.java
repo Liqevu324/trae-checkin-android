@@ -39,6 +39,13 @@ public final class AutoScheduler {
     public static final int NETWORK_RETRY_REQUEST_CODE = 1003;
     public static final String ACTION_NETWORK_RETRY =
             "com.traecheckin.mobile.action.NETWORK_RETRY";
+    /**
+     * 看门狗闹钟：主闹钟之后 15 分钟触发，仅当主闹钟今天没有启动过一轮时才补跑。
+     * 用独立请求码，避免 ROM 偶发丢弃精确闹钟时当天彻底漏签；不会产生常驻通知。
+     */
+    public static final int WATCHDOG_REQUEST_CODE = 1004;
+    public static final String ACTION_WATCHDOG =
+            "com.traecheckin.mobile.action.WATCHDOG";
     public static final String EXTRA_RETRY_COUNT = "retry_count";
     public static final int MAX_NETWORK_RETRIES = 3;
     /**
@@ -107,6 +114,15 @@ public final class AutoScheduler {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         return PendingIntent.getBroadcast(ctx, NETWORK_RETRY_REQUEST_CODE, i, flags);
+    }
+
+    /** 看门狗广播（与主闹钟同组件、不同请求码与 action）。 */
+    public static PendingIntent watchdogPendingIntent(Context ctx) {
+        Intent i = new Intent(ctx, CheckinReceiver.class);
+        i.setAction(ACTION_WATCHDOG);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(ctx, WATCHDOG_REQUEST_CODE, i, flags);
     }
 
     /** 探测是否已有排程中的闹钟；不创建新的 PendingIntent。 */
@@ -212,10 +228,22 @@ public final class AutoScheduler {
             cancel(app);
             return;
         }
-        if (hasPendingAlarm(app)) return;
+        // 自检：闹钟计划时间早已过去却没有任何执行标记，说明 ROM 把闹钟吞了，强制重排。
+        long expected = Prefs.expectedAlarmAt(app);
+        if (expected > 0L && expected + 5L * 60L * 1000L < System.currentTimeMillis()
+                && !AccountStore.today().equals(Prefs.lastScheduledRunDate(app))) {
+            rescheduleForce(app);
+            return;
+        }
+        if (hasPendingAlarm(app)) {
+            // 主闹钟还在队列里，只补确认看门狗也在（原版 KEEP 语义：不替换待执行任务）
+            scheduleWatchdog(app);
+            return;
+        }
         AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         setAlarm(app, am, checkinPendingIntent(app));
+        setWatchdogAlarm(app, am);
     }
 
     /**
@@ -232,10 +260,14 @@ public final class AutoScheduler {
         AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         setAlarm(app, am, checkinPendingIntent(app));
+        setWatchdogAlarm(app, am);
     }
 
     private static void setAlarm(Context app, AlarmManager am, PendingIntent pi) {
-        setAlarmAt(app, am, nextTriggerAt(app), pi);
+        long at = nextTriggerAt(app);
+        setAlarmAt(app, am, at, pi);
+        // 记录计划时间，供下次开 App 时自检（ROM 吞闹钟 / 用户改系统时间）
+        Prefs.setExpectedAlarmAt(app, at);
     }
 
     private static void setAlarmAt(Context app, AlarmManager am, long triggerAt, PendingIntent pi) {
@@ -302,6 +334,39 @@ public final class AutoScheduler {
         }
     }
 
+    // ------------------------------------------------------------------
+    // 看门狗：低打扰的第二道保险
+    // ------------------------------------------------------------------
+
+    private static void setWatchdogAlarm(Context app, AlarmManager am) {
+        // 主闹钟含 jitter，因此固定再晚 15 分钟一定排在它后面
+        long at = nextTriggerAt(app) + 15L * 60L * 1000L;
+        setAlarmAt(app, am, at, watchdogPendingIntent(app));
+    }
+
+    /** 被动补排看门狗（不替换已在队列的任务）。 */
+    public static void scheduleWatchdog(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        if (!Prefs.autoEnabled(app)) return;
+        AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        if (hasPending(app, WATCHDOG_REQUEST_CODE, CheckinReceiver.class)) return;
+        setWatchdogAlarm(app, am);
+    }
+
+    /** 看门狗执行完排下一次；主闹钟正常运行则不动它。 */
+    public static void rescheduleWatchdog(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        try {
+            am.cancel(watchdogPendingIntent(app));
+        } catch (Exception ignored) {
+        }
+        if (!Prefs.autoEnabled(app)) return;
+        setWatchdogAlarm(app, am);
+    }
+
     /** 用户改设置（开关 / 时间 / 延迟）后的重排：语义是强制。 */
     public static void rescheduleNow(Context ctx) {
         rescheduleForce(ctx);
@@ -314,6 +379,7 @@ public final class AutoScheduler {
         if (am == null) return;
         try {
             am.cancel(checkinPendingIntent(app));
+            am.cancel(watchdogPendingIntent(app));
         } catch (Exception ignored) {
         }
     }

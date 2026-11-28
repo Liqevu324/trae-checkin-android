@@ -9,7 +9,7 @@
 ![minSdk 24](https://img.shields.io/badge/minSdk-24-green.svg)
 ![Java 8](https://img.shields.io/badge/Java-8-orange.svg)
 ![no dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
-![version 2.4.5](https://img.shields.io/badge/version-2.4.5-lightgrey.svg)
+![version 2.4.6](https://img.shields.io/badge/version-2.4.6-lightgrey.svg)
 ![Build](https://github.com/Liqevu324/trae-checkin-android/actions/workflows/build.yml/badge.svg)
 
 > **Disclaimer**
@@ -32,14 +32,14 @@
 
 ## Download
 
-**Latest: v2.4.5, ready to install.**
+**Latest: v2.4.6, ready to install.**
 
-- [**Download TraeCheckin-2.4.5.apk**](https://github.com/Liqevu324/trae-checkin-android/releases/latest)
+- [**Download TraeCheckin-2.4.6.apk**](https://github.com/Liqevu324/trae-checkin-android/releases/latest)
 - Android 7.0+ (minSdk 24).
-- Direct upgrade from v2.2.0 / 2.3.0 / 2.4.0 / 2.4.1 / 2.4.2 / 2.4.3 / 2.4.4: the eight APKs share the same signing key.
+- Direct upgrade from v2.2.0 / 2.3.0 / 2.4.0 / 2.4.1 / 2.4.2 / 2.4.3 / 2.4.4 / 2.4.5: all nine APKs share the same signing key.
   Accounts, check-in history, manually set device IDs and settings are preserved.
 - APKs built from source use a different signature; uninstall the old app first (this clears local data).
-- SHA256: `63c898fc3a7a8d2f6caabd6f7c4070e8596dfe5a3fe5f7763105bd56f20140ca`
+- SHA256: `e2c42c1197a760ca47a980881fabf45810add4c49cc53216644e59673bb1be64`
 - Signing certificate SHA256: `6f53acbfb3dc6723db5239232a1b039d003e30387727844956c6061882b824b3`
 - All versions: [Releases](https://github.com/Liqevu324/trae-checkin-android/releases);
   checksums and install order: [`docs/APK-ARCHIVE.md`](docs/APK-ARCHIVE.md).
@@ -54,6 +54,7 @@
 - **Scheduled check-in**: `AlarmManager` + notification, restored after reboot
 - **Network resilience (v2.4.3)**: network preflight, retries for DNS/connect/timeout, automatic re-check-in at 15 / 30 / 60 minutes (up to 3 times), `goAsync()` + 20-minute wake lock, fixed `thread interrupted`
 - **Stable device ID (v2.4.4)**: re-login reuses the existing device ID and machine ID; the first successful claim pins the device ID; verified IDs are never auto-rotated on 9074
+- **Keep-alive hardening (v2.4.6)**: silent first-open token refresh (ported from the original project), a low-disturbance watchdog alarm that only fires if the daily alarm was dropped, and alarm self-check on app start. No foreground service, no persistent notification.
 - **Rate-limit and concurrency protection (v2.4.5)**: scheduled / first-open / manual / retry rounds are serialized; per-account mutex; HTTP 408/429/5xx retried once after 20 seconds, then treated as retryable and rescheduled
 - **Credential keep-alive**: refreshes the login credential daily at 03:30
 - **Check-in settings**: custom time, random delay, exclude accounts from automatic check-in
@@ -137,10 +138,10 @@ The detailed documentation is currently in Chinese:
 - [Troubleshooting](docs/TROUBLESHOOTING.md): 9074 / 9095 / 1001 / 9004, login, WebView, network, notifications, scheduling
 - [Migration & backup](docs/MIGRATION.md): export/import, changing phones, device ID, uninstall warnings
 - [Compatibility](docs/COMPATIBILITY.md): Android versions, Chinese ROM background settings, WebView
-- [APK archive & checksums](docs/APK-ARCHIVE.md): v2.2.0 → v2.4.5 SHA256, signature, install order
+- [APK archive & checksums](docs/APK-ARCHIVE.md): v2.2.0 → v2.4.6 SHA256, signature, install order
 - [Architecture](ARCHITECTURE.md), [privacy](PRIVACY.md), [security](SECURITY.md),
   [third-party notices](THIRD-PARTY-NOTICES.md), [changelog](CHANGELOG.md),
-  [v2.4.5 release notes](docs/RELEASE_NOTES_v2.4.5.md)
+  [v2.4.6 release notes](docs/RELEASE_NOTES_v2.4.6.md)
 
 ## Related projects
 

@@ -52,7 +52,8 @@ Trae 的每日签到奖励原本由**桌面客户端**的 SOLO 谱系接口领�
 | `CheckinResult` | 把「什么算成功」抽成纯 Java 规则，避免 UI 层自行判断 |
 | `AccountStore` | 多账号 / 历史 / 设备号迁移 / 导入导出（一份 JSON） |
 | `Prefs` | 设置项持久化；所有开关在 `onCreate` 读回真实值（修复开关回弹） |
-| `AutoScheduler` | `AlarmManager` 排程，含随机延迟与幂等短路 |
+| `AutoScheduler` | `AlarmManager` 排程：主闹钟 + 看门狗 + 补签 + 凭证保活，含幂等短路与闹钟自检 |
+| `KeepAliveHelper` | 首开静默刷新凭证（移植自原版 `TokenKeepAlive`），不弹通知、不抛异常 |
 | `CheckinReceiver` | 定时签到执行 + 通知 + 重排下一天 + 网络失败补签（`goAsync` + WakeLock） |
 | `NetHelper` | 网络可用性预检与等待；网络错误归类（`network_error` 标记） |
 | `MaintenanceReceiver` | 每日 03:30 只换 token、不签到 |
@@ -165,7 +166,11 @@ WebView 内对齐它：
   **不用 WorkManager**（零第三方依赖的约束）；`CheckinReceiver` 执行完立即重排下一天。
 - 目标时间取设定时间点中的「下一个未来时刻」，叠加 **0~N 分钟随机延迟**（避免固定时间集中请求）。
 - 支持按账号**排除**：被排除账号不参与一键签到 / 首开签到 / 定时签到 / 凭证保活。
-- `BootReceiver` 在开机与 `MY_PACKAGE_REPLACED` 后恢复闹钟。
+- `BootReceiver` 在开机、应用更新以及时间/时区变更后恢复闹钟。
+- **看门狗**：主闹钟（含 jitter）之后 15 分钟的独立闹钟（请求码 1004）；主闹钟当天已启动一轮就直接退出，
+  不重复签到也不发通知，只有主闹钟被 ROM 丢弃时才补跑；执行完只重排自己，不动主闹钟。
+- **闹钟自检**：开 App 时若记录的预计触发时刻已过去 5 分钟以上、且当天没有执行标记，
+  判定闹钟被吞并强制重排（原版 KEEP/APPEND 语义在 AlarmManager 上的等价实现）。
 - 「每天首次打开 App 自动补签」作为定时任务被系统杀掉时的第二通道兜底。
 - **网络失败补签**：定时签到遇 DNS / 连接 / 超时类失败时，按 15 → 30 → 60 分钟、
   最多 3 次自动补签；补签用独立 action 与请求码 `1003`，不覆盖次日正常闹钟；

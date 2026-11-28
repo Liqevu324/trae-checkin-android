@@ -38,6 +38,11 @@ public final class Prefs {
     public static final String KEY_LAST_KEEP_ALIVE_DATE = "last_keep_alive_date";
     public static final String KEY_EXCLUDED_IDS = "excluded_account_ids";
 
+    /** v2.4.6：主闹钟是否已触发过（yyyy-MM-dd），供看门狗判断是否需要补跑。 */
+    public static final String KEY_LAST_SCHEDULED_RUN_DATE = "last_scheduled_run_date";
+    /** v2.4.6：主闹钟预计触发时刻，用于开 App 时自检 ROM 是否把闹钟吞掉。 */
+    public static final String KEY_EXPECTED_ALARM_AT = "expected_alarm_at";
+
     /** 默认签到时间：09:00。 */
     public static final int DEFAULT_HOUR = 9;
     public static final int DEFAULT_MINUTE = 0;
@@ -194,6 +199,24 @@ public final class Prefs {
 
     public static void setLastKeepAliveDate(Context ctx, String date) {
         sp(ctx).edit().putString(KEY_LAST_KEEP_ALIVE_DATE, date == null ? "" : date).apply();
+    }
+
+    /** 主闹钟（或看门狗补跑）当天是否已启动过一轮签到。 */
+    public static String lastScheduledRunDate(Context ctx) {
+        return sp(ctx).getString(KEY_LAST_SCHEDULED_RUN_DATE, "");
+    }
+
+    public static void setLastScheduledRunDate(Context ctx, String date) {
+        sp(ctx).edit().putString(KEY_LAST_SCHEDULED_RUN_DATE, date == null ? "" : date).apply();
+    }
+
+    /** 主闹钟预计触发时刻（毫秒），0 表示尚未排程。 */
+    public static long expectedAlarmAt(Context ctx) {
+        return sp(ctx).getLong(KEY_EXPECTED_ALARM_AT, 0L);
+    }
+
+    public static void setExpectedAlarmAt(Context ctx, long at) {
+        sp(ctx).edit().putLong(KEY_EXPECTED_ALARM_AT, at).apply();
     }
 
     // ------------------------------------------------------------------
