@@ -1,4 +1,4 @@
-# APK 归档与校验（2.2.0 → 2.4.6）
+# APK 归档与校验（2.2.0 → 2.4.7）
 
 > 历史版本仅归档 APK 与更新说明；1.0.0 / 2.0.0 / 2.1.x 的 APK 未保留。
 > 仓库源码以当前 `main` 为准，旧版本源码未单独归档。
@@ -16,23 +16,24 @@
 | 2.4.4 | 12 | 198 KB | `747e1e656fd88d903e236a53e76813b101962e74d7972bfe01d84bb1914f1d61` | [v2.4.4](https://github.com/Liqevu324/trae-checkin-android/releases/tag/v2.4.4) |
 | 2.4.5 | 13 | 198 KB | `63c898fc3a7a8d2f6caabd6f7c4070e8596dfe5a3fe5f7763105bd56f20140ca` | [v2.4.5](https://github.com/Liqevu324/trae-checkin-android/releases/tag/v2.4.5) |
 | 2.4.6 | 14 | 202 KB | `e2c42c1197a760ca47a980881fabf45810add4c49cc53216644e59673bb1be64` | [v2.4.6](https://github.com/Liqevu324/trae-checkin-android/releases/tag/v2.4.6) |
+| 2.4.7 | 15 | 202 KB | `94a38d115d57e86b2b0301601c79d37c01c323dc8dff088c9a29f43058a0d0eb` | [v2.4.7](https://github.com/Liqevu324/trae-checkin-android/releases/tag/v2.4.7) |
 
 ## 签名
 
-9 个 APK 使用同一把签名私钥，证书 SHA-256 均为：
+10 个 APK 使用同一把签名私钥，证书 SHA-256 均为：
 
 ```text
 6f53acbfb3dc6723db5239232a1b039d003e30387727844956c6061882b824b3
 CN=TraeCheckin, O=Personal, C=CN / RSA 2048 / 别名 trae
 ```
 
-因此 2.2.0 → 2.4.6 可以逐个覆盖安装，账号、签到记录、手动设置的设备号与设置都会保留。
+因此 2.2.0 → 2.4.7 可以逐个覆盖安装，账号、签到记录、手动设置的设备号与设置都会保留。
 2.4.4 修复了重新登录换设备号导致的 `9074`；2.4.5 修复了并发签到触发的 `429/3004`；
-2.4.6 增强保活（首开凭证保活 / 看门狗 / 闹钟自检），签名证书始终未变。
+2.4.6 增强保活（首开凭证保活 / 看门狗 / 闹钟自检）；2.4.7 修老机型登录页黑屏；签名证书始终未变。
 
 ## 安装建议
 
-- 只想用最新版：安装 `TraeCheckin-2.4.6.apk`。
+- 只想用最新版：安装 `TraeCheckin-2.4.7.apk`。
 - 想体验版本差异：从低到高依次覆盖安装即可；**不建议从高版本降级**，Android 会拒绝 `versionCode` 更低的包。
 - 卸载会清空本地账号、日志与设置；卸载前请先在 App 内导出账号。
 - 从源码自行构建、且未使用原私钥签名的 APK 签名不同，必须先卸载旧版再安装。
@@ -40,8 +41,8 @@ CN=TraeCheckin, O=Personal, C=CN / RSA 2048 / 别名 trae
 ## 校验
 
 ```bash
-sha256sum TraeCheckin-2.4.6.apk
-apksigner verify --print-certs TraeCheckin-2.4.6.apk
+sha256sum TraeCheckin-2.4.7.apk
+apksigner verify --print-certs TraeCheckin-2.4.7.apk
 ```
 
 完整 SHA256 列表见 [`SHA256SUMS.txt`](SHA256SUMS.txt)，证书信息见 [`SIGNING-CERT.txt`](SIGNING-CERT.txt)。

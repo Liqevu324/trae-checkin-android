@@ -9,7 +9,7 @@
 ![minSdk 24](https://img.shields.io/badge/minSdk-24-green.svg)
 ![Java 8](https://img.shields.io/badge/Java-8-orange.svg)
 ![no dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
-![version 2.4.6](https://img.shields.io/badge/version-2.4.6-lightgrey.svg)
+![version 2.4.7](https://img.shields.io/badge/version-2.4.7-lightgrey.svg)
 ![Build](https://github.com/Liqevu324/trae-checkin-android/actions/workflows/build.yml/badge.svg)
 
 > **Disclaimer**
@@ -32,14 +32,14 @@
 
 ## Download
 
-**Latest: v2.4.6, ready to install.**
+**Latest: v2.4.7, ready to install.**
 
-- [**Download TraeCheckin-2.4.6.apk**](https://github.com/Liqevu324/trae-checkin-android/releases/latest)
+- [**Download TraeCheckin-2.4.7.apk**](https://github.com/Liqevu324/trae-checkin-android/releases/latest)
 - Android 7.0+ (minSdk 24).
-- Direct upgrade from v2.2.0 / 2.3.0 / 2.4.0 / 2.4.1 / 2.4.2 / 2.4.3 / 2.4.4 / 2.4.5: all nine APKs share the same signing key.
+- Direct upgrade from v2.2.0 / 2.3.0 / 2.4.0 / 2.4.1 / 2.4.2 / 2.4.3 / 2.4.4 / 2.4.5 / 2.4.6: all ten APKs share the same signing key.
   Accounts, check-in history, manually set device IDs and settings are preserved.
 - APKs built from source use a different signature; uninstall the old app first (this clears local data).
-- SHA256: `e2c42c1197a760ca47a980881fabf45810add4c49cc53216644e59673bb1be64`
+- SHA256: `94a38d115d57e86b2b0301601c79d37c01c323dc8dff088c9a29f43058a0d0eb`
 - Signing certificate SHA256: `6f53acbfb3dc6723db5239232a1b039d003e30387727844956c6061882b824b3`
 - All versions: [Releases](https://github.com/Liqevu324/trae-checkin-android/releases);
   checksums and install order: [`docs/APK-ARCHIVE.md`](docs/APK-ARCHIVE.md).
@@ -138,10 +138,10 @@ The detailed documentation is currently in Chinese:
 - [Troubleshooting](docs/TROUBLESHOOTING.md): 9074 / 9095 / 1001 / 9004, login, WebView, network, notifications, scheduling
 - [Migration & backup](docs/MIGRATION.md): export/import, changing phones, device ID, uninstall warnings
 - [Compatibility](docs/COMPATIBILITY.md): Android versions, Chinese ROM background settings, WebView
-- [APK archive & checksums](docs/APK-ARCHIVE.md): v2.2.0 → v2.4.6 SHA256, signature, install order
+- [APK archive & checksums](docs/APK-ARCHIVE.md): v2.2.0 → v2.4.7 SHA256, signature, install order
 - [Architecture](ARCHITECTURE.md), [privacy](PRIVACY.md), [security](SECURITY.md),
   [third-party notices](THIRD-PARTY-NOTICES.md), [changelog](CHANGELOG.md),
-  [v2.4.6 release notes](docs/RELEASE_NOTES_v2.4.6.md)
+  [v2.4.7 release notes](docs/RELEASE_NOTES_v2.4.7.md)
 
 ## Related projects
 

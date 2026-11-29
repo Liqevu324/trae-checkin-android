@@ -74,9 +74,10 @@ import java.util.regex.Pattern;
  *
  * <p><b>页面兼容性</b>：授权页仍是 React + Modern.js 的 SSR 输出，「获取验证码 / 勾选协议 /
  * 第三方登录」依赖 bundle hydrate 后才挂事件。因此本项目<b>不对页面做任何注入或写操作</b>，
- * 唯一的 {@link #HYDRATE_JS} 是只读探针；旧内核（Chrome/83）对 {@code 8049.*.js} 的
- * 私有方法与 {@code ??=} 会 SyntaxError，由 {@link #downgradeJs(String)} 在
- * {@code shouldInterceptRequest} 里做语法降级，保证按钮可点。</p>
+ * 唯一的 {@link #HYDRATE_JS} 是只读探针；旧内核（Chrome/83）对官方 CDN 的 JS chunk
+ * 里的私有方法（{@code #x(){}}）与 {@code ??=} 会 SyntaxError，由 {@link #downgradeJs(String)}
+ * 在 {@code shouldInterceptRequest} 里对所有 {@code /static/js/} chunk 做语法降级，
+ * 保证按钮可点。chunk 编号随官方构建变化，因此按路径而非固定文件名匹配。</p>
  */
 public class LoginActivity extends Activity {
 
@@ -155,18 +156,23 @@ public class LoginActivity extends Activity {
     private static final long HANDOFF_DEDUPE_MS = 3000L;
 
     /**
-     * 旧内核语法降级的命中锚点。
+     * 旧内核语法降级的命中锚点：官方站点的 JS chunk 路径。
      *
-     * <p>该 chunk 是整个站点唯一使用 Chrome 84+ 私有方法（{@code #x(){}}）与 {@code ??=}
-     * 的文件，其余 25 个 chunk 都满足 Chrome 80+，因此只拦它一个。</p>
+     * <p>早期版本只拦固定的 {@code /static/js/8049.} 一个文件，但官方前端会重新打包，
+     * chunk 编号随构建变化（2026-11 已改为 95025 / 19856 等），一旦改名降级器就全部漏掉，
+     * 旧内核上页面脚本会因私有方法报 {@code Unexpected token '('} 而完全不水合。
+     * 因此改为按路径 {@code /static/js/} + 后缀 {@code .js} 拦截该站点所有 chunk；
+     * {@link #downgradeJs(String)} 内部有快速短路，无新语法的文件原样返回，不改其行为。</p>
      */
-    private static final String JS_PATCH_NEEDLE = "/static/js/8049.";
+    private static final String JS_PATCH_NEEDLE = "/static/js/";
+    /** 仅处理官方 CDN 域名，避免误拦统计 / 验证码等第三方脚本。 */
+    private static final String JS_PATCH_HOST = "lf-cdn.trae.com.cn";
     /** 需要降级的内核主版本上界：{@code 主版本 < 84} 才拦（私有方法需 84+，{@code ??=} 需 85+）。 */
     private static final int JS_PATCH_MAJOR_LIMIT = 84;
     /** 下载 chunk 的连接 / 读取超时。 */
     private static final int JS_PATCH_TIMEOUT_MS = 8000;
     /** 诊断里最多记录的命中 URL 条数。 */
-    private static final int JS_PATCH_MAX_URLS = 2;
+    private static final int JS_PATCH_MAX_URLS = 4;
     /** 最多收集的 JS 错误条数。 */
     private static final int MAX_CONSOLE_ERRORS = 5;
     /** 最多收集的资源加载失败条数。 */
@@ -423,6 +429,11 @@ public class LoginActivity extends Activity {
                         if (request == null || request.getUrl() == null) return null;
                         String url = request.getUrl().toString();
                         if (url.length() == 0 || url.indexOf(JS_PATCH_NEEDLE) < 0) return null;
+                        // 只拦官方 CDN 的 chunk：第三方脚本（验证码 / secsdk）不用降级，
+                        // 拦了反而增加下载失败面。
+                        String host = request.getUrl().getHost();
+                        if (host == null || host.indexOf(JS_PATCH_HOST) < 0) return null;
+                        if (!url.endsWith(".js")) return null;
                         byte[] bytes = fetchAndDowngrade(url);
                         if (bytes == null || bytes.length == 0) {
                             jsPatchState = "fail";
