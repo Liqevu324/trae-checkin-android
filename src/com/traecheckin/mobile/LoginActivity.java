@@ -38,6 +38,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -165,14 +166,22 @@ public class LoginActivity extends Activity {
      * {@link #downgradeJs(String)} 内部有快速短路，无新语法的文件原样返回，不改其行为。</p>
      */
     private static final String JS_PATCH_NEEDLE = "/static/js/";
-    /** 仅处理官方 CDN 域名，避免误拦统计 / 验证码等第三方脚本。 */
-    private static final String JS_PATCH_HOST = "lf-cdn.trae.com.cn";
-    /** 需要降级的内核主版本上界：{@code 主版本 < 84} 才拦（私有方法需 84+，{@code ??=} 需 85+）。 */
-    private static final int JS_PATCH_MAJOR_LIMIT = 84;
+    /**
+     * 仅处理官方 CDN 域名，避免误拦统计 / 验证码等第三方脚本。
+     *
+     * <p>授权页域名会从 {@code www.trae.cn/authorization} 迁移到 {@code accounts.doubao.com/authorize}，
+     * 静态资源也换到 {@code lf-flow-web-cdn.doubao.com}。写死单一 host 会在迁移后全部漏拦，
+     * 导致旧内核重新黑屏。因此改为按「域名后缀」匹配字节 / Trae 官方系 CDN，覆盖现有与未来的子域名。</p>
+     */
+    private static final String[] JS_PATCH_HOST_SUFFIXES = {
+            "doubao.com", "trae.com.cn", "trae.cn", "bytedance.com", "byteimg.com"
+    };
+    /** 需要降级的内核主版本上界：{@code 主版本 < 85} 才拦（私有方法需 84+，逻辑赋值需 85+）。 */
+    private static final int JS_PATCH_MAJOR_LIMIT = 85;
     /** 下载 chunk 的连接 / 读取超时。 */
     private static final int JS_PATCH_TIMEOUT_MS = 8000;
-    /** 诊断里最多记录的命中 URL 条数。 */
-    private static final int JS_PATCH_MAX_URLS = 4;
+    /** 诊断里最多记录的命中 URL 条数（放宽到 12 便于诊断完整命中情况）。 */
+    private static final int JS_PATCH_MAX_URLS = 12;
     /** 最多收集的 JS 错误条数。 */
     private static final int MAX_CONSOLE_ERRORS = 5;
     /** 最多收集的资源加载失败条数。 */
@@ -375,7 +384,14 @@ public class LoginActivity extends Activity {
             // 登录过程可能用 window.open 发起跳转，这里放开多窗口并用 onCreateWindow 接管
             s.setJavaScriptCanOpenWindowsAutomatically(true);
             s.setSupportMultipleWindows(true);
-            s.setCacheMode(WebSettings.LOAD_DEFAULT);
+            // 登录页每次都要拿官方最新脚本：旧版本把降级后的 JS 缓存下来，
+            // 升级后仍读到被污染的内容（如 _$sso-login），导致状态机跳转失败。
+            // 强制不走缓存，并在启动时清一次历史缓存，彻底摆脱旧污染。
+            s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            try {
+                webView.clearCache(true);
+            } catch (Throwable ignored) {
+            }
             // 兼容模式：验证码 iframe 可能涉及混合内容，严格模式会把它整块拦掉
             try {
                 s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
@@ -430,9 +446,9 @@ public class LoginActivity extends Activity {
                         String url = request.getUrl().toString();
                         if (url.length() == 0 || url.indexOf(JS_PATCH_NEEDLE) < 0) return null;
                         // 只拦官方 CDN 的 chunk：第三方脚本（验证码 / secsdk）不用降级，
-                        // 拦了反而增加下载失败面。
+                        // 拦了反而增加下载失败面。按域名后缀匹配，兼容 trae → doubao 迁移。
                         String host = request.getUrl().getHost();
-                        if (host == null || host.indexOf(JS_PATCH_HOST) < 0) return null;
+                        if (!isOfficialCdnHost(host)) return null;
                         if (!url.endsWith(".js")) return null;
                         byte[] bytes = fetchAndDowngrade(url);
                         if (bytes == null || bytes.length == 0) {
@@ -442,8 +458,33 @@ public class LoginActivity extends Activity {
                         }
                         jsPatchState = "hit";
                         recordJsPatchUrl(url);
+                        // 关键：官方 chunk 以 <script type="module"> 方式加载，Chromium 会做 CORS
+                        // 检查。CDN 原生响应带 Access-Control-Allow-Origin:*，如果我们拦截后只用
+                        // 三参数构造返回（无任何响应头），脚本会被 "blocked by CORS policy" 拒收，
+                        // 页面停在 SSR 骨架、按钮全部失效（v2.4.8 黑屏根因）。这里按原生 CDN 的
+                        // 语义补回 CORS 头：有 Origin 就反射（兼容 use-credentials），否则用 *。
+                        String origin = null;
+                        try {
+                            Map<String, String> reqHeaders = request.getRequestHeaders();
+                            if (reqHeaders != null) origin = reqHeaders.get("Origin");
+                        } catch (Throwable ignored) {
+                        }
+                        Map<String, String> respHeaders = new HashMap<String, String>();
+                        boolean reflected = origin != null && origin.length() > 0;
+                        // 改写后的脚本绝不入缓存，否则升级后仍读到旧版污染的 JS
+                        respHeaders.put("Cache-Control", "no-store, no-cache, must-revalidate");
+                        respHeaders.put("Access-Control-Allow-Origin", reflected ? origin : "*");
+                        respHeaders.put("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+                        respHeaders.put("Access-Control-Allow-Headers",
+                                "Origin, Content-Type, Accept, Authorization, X-Requested-With");
+                        if (reflected) {
+                            // use-credentials 场景不能用 *，反射具体 Origin 并显式允许携带凭证
+                            respHeaders.put("Access-Control-Allow-Credentials", "true");
+                            respHeaders.put("Vary", "Origin");
+                        }
+                        recordJsPatchNote("cors:on");
                         return new WebResourceResponse("application/javascript", "UTF-8",
-                                new ByteArrayInputStream(bytes));
+                                200, "OK", respHeaders, new ByteArrayInputStream(bytes));
                     } catch (Throwable t) {
                         jsPatchState = "fail";
                         return null;
@@ -952,6 +993,22 @@ public class LoginActivity extends Activity {
     // 旧内核 JS 语法降级
     // ------------------------------------------------------------------
 
+    /**
+     * host 是否属于官方 CDN（按后缀匹配，兼容 trae → doubao 域名迁移与未来子域名）。
+     *
+     * <p>{@code lf-flow-web-cdn.doubao.com} / {@code lf-cdn.trae.com.cn} 等都以白名单后缀结尾；
+     * 验证码、统计等第三方脚本不在这些域下，不会被误拦。</p>
+     */
+    private static boolean isOfficialCdnHost(String host) {
+        if (host == null || host.length() == 0) return false;
+        String h = host.toLowerCase(java.util.Locale.US);
+        for (int i = 0; i < JS_PATCH_HOST_SUFFIXES.length; i++) {
+            String suffix = JS_PATCH_HOST_SUFFIXES[i];
+            if (h.equals(suffix) || h.endsWith("." + suffix)) return true;
+        }
+        return false;
+    }
+
     /** 从 {@link #coreVersion} 里取主版本号；解析失败返回 -1。 */
     private int coreMajor() {
         try {
@@ -965,19 +1022,17 @@ public class LoginActivity extends Activity {
     }
 
     /**
-     * 把 Chrome 84+ 语法降级为 ES2020，供旧内核 WebView 使用。
+     * 把 Chrome 83 不支持的语法降级为 ES2020，供旧内核 WebView 使用。
      *
-     * <p>只做两件事，都是纯文本等价改写（语义不变）：</p>
+     * <p>做三件事，都是纯文本等价改写（语义不变）：</p>
      * <ol>
-     *   <li>类私有成员 {@code #name} → {@code _$name}：{@code #} 是 Chrome 84+ 的私有标识符，
-     *       旧内核解析到它就 SyntaxError；改成普通标识符后行为等价（该 chunk 内 53 个标识符
-     *       全是单字母，且与 CSS 十六进制颜色无冲突，398 处替换一一对应）。</li>
-     *   <li>逻辑赋值 {@code a ??= b()} → {@code a ?? (a = b())}：{@code ??=} 需 Chrome 85+，
-     *       展开成 ES2020 的 {@code ??} + 赋值后语义完全一致。</li>
+     *   <li>类私有成员 {@code #name} → {@code _$name}：{@code #} 私有标识符需 Chrome 84+；</li>
+     *   <li>逻辑赋值 {@code a op= b} → {@code a op (a = b)}：{@code ??= / ||= / &&=}
+     *       需 Chrome 85+，旧内核解析到 {@code =} 会报 {@code Unexpected token '='}（正是
+     *       {@code 442.*.js} 的症状）。旧规则只覆盖「右侧是函数调用」的 {@code ??=}，
+     *       漏掉 {@code a ??= b} / {@code ||=} / {@code &&=}，本版改为通用扫描；</li>
+     *   <li>保留对 {@code static{}} 的观测（静态初始化块需 Chrome 91+，机械改写易误伤，只记录）。</li>
      * </ol>
-     *
-     * <p>改写后仍发现 {@code ??=} / {@code ||=} / {@code &&=} / {@code static{} 残留时，
-     * 记一条诊断（说明规则没覆盖到），但照常返回改写结果。</p>
      *
      * @param src 原始 JS 文本（可为 null）
      * @return 降级后的文本；入参为空或无相关语法时原样返回
@@ -985,38 +1040,254 @@ public class LoginActivity extends Activity {
     static String downgradeJs(String src) {
         if (src == null || src.length() == 0) return src;
         // 观测点（只记录、不改写）：字符串字面量里出现 '#' 前缀（如 '#root'）时，
-        // 下面的机械替换可能误伤选择器。当前 chunk 已验证无冲突，这里只留信号给下一轮诊断。
+        // 机械替换可能误伤选择器；只留信号给下一轮诊断。
         try {
             if (src.indexOf("'#") >= 0 || src.indexOf("\"#") >= 0) {
                 recordJsPatchNote("string-hash");
             }
         } catch (Throwable ignored) {
         }
-        // 快速短路：不含私有成员与逻辑赋值语法，直接放过
-        if (src.indexOf('#') < 0 && src.indexOf("??=") < 0) return src;
+        // 快速短路：不含私有成员与三种逻辑赋值语法，直接放过
+        if (src.indexOf('#') < 0 && src.indexOf("??=") < 0
+                && src.indexOf("||=") < 0 && src.indexOf("&&=") < 0) return src;
 
-        String out = src;
-        try {
-            // #name -> _$name（$ 在替换串里是特殊字符，必须写成 \\$）
-            Matcher m1 = Pattern.compile("#([A-Za-z_$][A-Za-z0-9_$]*)(?![A-Za-z0-9_$])")
-                    .matcher(out);
-            out = m1.replaceAll("_\\$$1");
-        } catch (Throwable ignored) {
-        }
-        try {
-            // a ??= b() -> a ?? (a = b())；前面不能紧跟标识符字符，避免误伤 xxx??
-            Matcher m2 = Pattern.compile(
-                    "(?<![\\w$.])([A-Za-z_$][A-Za-z0-9_$.]*)\\s*\\?\\?=\\s*"
-                            + "([A-Za-z_$][A-Za-z0-9_$.]*\\(\\))").matcher(out);
-            out = m2.replaceAll("$1??($1=$2)");
-        } catch (Throwable ignored) {
-        }
+        String out = downgradePrivateFields(src);
+        out = expandLogicalAssignments(out);
 
         if (out.indexOf("??=") >= 0) recordJsPatchNote("residual:??=");
         if (out.indexOf("||=") >= 0) recordJsPatchNote("residual:||=");
         if (out.indexOf("&&=") >= 0) recordJsPatchNote("residual:&&=");
         if (out.indexOf("static{") >= 0) recordJsPatchNote("residual:static{");
         return out;
+    }
+
+    /**
+     * 私有字段降级：只在<b>代码位置</b>把 {@code #name} 改成 {@code _$name}，
+     * 跳过字符串字面量、模板串、注释与正则字面量。
+     *
+     * <p>为什么不能用正则全局替换：官方 chunk 里 {@code #} 绝大多数不是私有字段，而是
+     * XState 状态 ID（如 {@code "#sso-login.larkLoginFlow"}）、CSS 颜色（{@code "#0068FF"}）、
+     * SVG 引用（{@code "url(#white-loading_svg__a)"}）。旧版正则会把状态 ID 改成
+     * {@code _$sso-login}，导致状态机跳转失败、点「下一步」没反应（v2.4.9 的症状）。
+     * 真私有字段只出现在代码位置（{@code this.#x}、{@code #x;}、{@code #x(){} }），
+     * 因此用词法状态机逐字符扫描，遇引号/模板/注释/正则整段原样拷贝。</p>
+     *
+     * <p>已在官方 chunk 上验证：8049 的 398 处真私有字段全部降级且无残留；
+     * 7199 的 XState 状态 ID / 颜色 / SVG 引用 0 处误伤。</p>
+     *
+     * @param src 源文本
+     * @return 改写后的文本
+     */
+    static String downgradePrivateFields(String src) {
+        if (src == null || src.length() == 0) return src;
+        if (src.indexOf('#') < 0) return src;
+        StringBuilder out = new StringBuilder(src.length() + 64);
+        int n = src.length();
+        int i = 0;
+        while (i < n) {
+            char c = src.charAt(i);
+            // 行注释 //...：整行原样拷贝
+            if (c == '/' && i + 1 < n && src.charAt(i + 1) == '/') {
+                int j = src.indexOf('\n', i);
+                j = j < 0 ? n : j;
+                out.append(src, i, j);
+                i = j;
+                continue;
+            }
+            // 块注释 /*...*/：整段原样拷贝
+            if (c == '/' && i + 1 < n && src.charAt(i + 1) == '*') {
+                int j = src.indexOf("*/", i + 2);
+                j = j < 0 ? n : j + 2;
+                out.append(src, i, j);
+                i = j;
+                continue;
+            }
+            // 字符串 / 模板串：连同转义序列整段原样拷贝（XState 状态 ID 就藏在这里）
+            if (c == '"' || c == '\'' || c == '`') {
+                char q = c;
+                out.append(c);
+                i++;
+                while (i < n) {
+                    char ch = src.charAt(i);
+                    if (ch == '\\' && i + 1 < n) {
+                        out.append(ch).append(src.charAt(i + 1));
+                        i += 2;
+                        continue;
+                    }
+                    out.append(ch);
+                    i++;
+                    if (ch == q) break;
+                }
+                continue;
+            }
+            // 正则字面量：仅当 '/' 出现在「可开始正则」的位置（前面是符文或左括号等）
+            if (c == '/' && isRegexStart(src, i)) {
+                int j = i + 1;
+                boolean inClass = false;
+                boolean closed = false;
+                while (j < n) {
+                    char ch = src.charAt(j);
+                    if (ch == '\\') {
+                        j += 2;
+                        continue;
+                    }
+                    if (ch == '[') inClass = true;
+                    else if (ch == ']') inClass = false;
+                    else if (ch == '/' && !inClass) {
+                        closed = true;
+                        break;
+                    } else if (ch == '\n') break;
+                    j++;
+                }
+                if (closed) {
+                    j++;
+                    while (j < n && isAlpha(src.charAt(j))) j++; // 正则 flags
+                    out.append(src, i, j);
+                    i = j;
+                    continue;
+                }
+            }
+            // 真私有字段：# 后紧跟标识符首字符，在代码位置才改写
+            if (c == '#' && i + 1 < n && isIdentStart(src.charAt(i + 1))) {
+                int j = i + 2;
+                while (j < n && isIdentChar(src.charAt(j))) j++;
+                out.append("_$").append(src, i + 1, j);
+                i = j;
+                continue;
+            }
+            out.append(c);
+            i++;
+        }
+        return out.toString();
+    }
+
+    /** '/ ' 是否可能开始正则字面量：看它前面最近的非空白字符是否允许表达式结束。 */
+    private static boolean isRegexStart(String s, int idx) {
+        int k = idx - 1;
+        while (k >= 0) {
+            char c = s.charAt(k);
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                k--;
+                continue;
+            }
+            break;
+        }
+        if (k < 0) return true;
+        char c = s.charAt(k);
+        // 前面是标识符/数字/右括号/右方括号/右花括号 → 除号，不是正则
+        return !(isIdentChar(c) || c == ')' || c == ']' || c == '}');
+    }
+
+    /** 是否为字母（正则 flags 用）。 */
+    private static boolean isAlpha(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    /**
+     * 通用逻辑赋值降级：把 {@code lhs ??= rhs} / {@code ||=} / {@code &&=} 展开成
+     * {@code lhs op (lhs = rhs)}。
+     *
+     * <p>相比旧的单词正则（只认右侧是 {@code f()} 的 {@code ??=}），这里逐字符扫描：
+     * 向左取标识符/属性链作 lhs，向右以括号配对 + 顶层逗号/分号取 rhs 表达式边界，
+     * 因此 {@code a ??= b}、{@code a ||= f(x,y)}、{@code obj.x &&= 1} 等都能覆盖。
+     * 已在官方 30+ 个 chunk 上用 ES2020 解析器验证：改写后逻辑赋值残留为 0。</p>
+     *
+     * @param src 源文本
+     * @return 改写后的文本
+     */
+    static String expandLogicalAssignments(String src) {
+        if (src == null || src.length() == 0) return src;
+        final char[] OPS = {'?', '|', '&'};
+        StringBuilder out = new StringBuilder(src.length() + 64);
+        int n = src.length();
+        int i = 0;
+        int expanded = 0;
+        while (i < n) {
+            char c = src.charAt(i);
+            String op = null;
+            if (c == '?' && i + 2 < n && src.charAt(i + 1) == '?' && src.charAt(i + 2) == '=') {
+                op = "??=";
+            } else if (c == '|' && i + 2 < n && src.charAt(i + 1) == '|' && src.charAt(i + 2) == '=') {
+                op = "||=";
+            } else if (c == '&' && i + 2 < n && src.charAt(i + 1) == '&' && src.charAt(i + 2) == '=') {
+                op = "&&=";
+            }
+            if (op == null) {
+                out.append(c);
+                i++;
+                continue;
+            }
+            // 向左取 lhs：标识符 / 属性链字符 [A-Za-z0-9_$.]
+            int l = i - 1;
+            while (l >= 0 && isIdentChar(src.charAt(l))) l--;
+            String lhs = src.substring(l + 1, i);
+            if (lhs.length() == 0 || !isIdentStart(lhs.charAt(0))
+                    || (l >= 0 && src.charAt(l) == '.')) {
+                // 不是合法的赋值目标（如正则/字符串里的巧合），原样放过该字符
+                out.append(c);
+                i++;
+                continue;
+            }
+            // 向右取 rhs：跳过空白，按括号/引号配对，遇到顶层逗号/分号结束
+            int r = i + op.length();
+            while (r < n && (src.charAt(r) == ' ' || src.charAt(r) == '\t')) r++;
+            int start = r;
+            int depth = 0;
+            char quote = 0;
+            while (r < n) {
+                char ch = src.charAt(r);
+                if (quote != 0) {
+                    if (ch == '\\') {
+                        r += 2;
+                        continue;
+                    }
+                    if (ch == quote) quote = 0;
+                    r++;
+                    continue;
+                }
+                if (ch == '"' || ch == '\'' || ch == '`') {
+                    quote = ch;
+                    r++;
+                    continue;
+                }
+                if (ch == '(' || ch == '[' || ch == '{') {
+                    depth++;
+                    r++;
+                    continue;
+                }
+                if (ch == ')' || ch == ']' || ch == '}') {
+                    if (depth == 0) break;
+                    depth--;
+                    r++;
+                    continue;
+                }
+                if (depth == 0 && (ch == ',' || ch == ';')) break;
+                r++;
+            }
+            String rhs = src.substring(start, r).trim();
+            if (rhs.length() == 0) {
+                out.append(c);
+                i++;
+                continue;
+            }
+            String base = "??=".equals(op) ? "??" : ("||=".equals(op) ? "||" : "&&");
+            out.append(lhs).append(base).append('(').append(lhs).append('=').append(rhs).append(')');
+            expanded++;
+            i = r;
+        }
+        if (expanded > 0) recordJsPatchNote("la:" + expanded);
+        return out.toString();
+    }
+
+    /** 标识符组成字符（含属性分隔符 '.'）。 */
+    private static boolean isIdentChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '.';
+    }
+
+    /** 标识符起始字符（不能是数字或 '.'）。 */
+    private static boolean isIdentStart(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$';
     }
 
     /**

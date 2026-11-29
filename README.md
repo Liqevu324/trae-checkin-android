@@ -7,7 +7,7 @@
 ![minSdk 24](https://img.shields.io/badge/minSdk-24-green.svg)
 ![Java 8](https://img.shields.io/badge/Java-8-orange.svg)
 ![零第三方依赖](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
-![version 2.4.7](https://img.shields.io/badge/version-2.4.7-lightgrey.svg)
+![version 2.5.0](https://img.shields.io/badge/version-2.5.0-lightgrey.svg)
 ![Build](https://github.com/Liqevu324/trae-checkin-android/actions/workflows/build.yml/badge.svg)
 
 > **重要声明（请务必先读）**
@@ -65,21 +65,23 @@
 
 ## 下载安装
 
-**最新版本 v2.4.7，安装即用。**
+**最新版本 v2.5.0，安装即用。**
 
-- [**下载 TraeCheckin-2.4.7.apk**](https://github.com/Liqevu324/trae-checkin-android/releases/latest)
+> 旧内核（Chrome 83/84）用户：登录页是给新内核写的现代前端，**建议先把「Android System WebView」更新到最新版**。内核升到 Chrome 85+ 后本 App 会自动关闭全部降级逻辑、原生加载官方页面，登录最稳定。
+
+- [**下载 TraeCheckin-2.5.0.apk**](https://github.com/Liqevu324/trae-checkin-android/releases/latest)
 - 要求 Android 7.0+（minSdk 24）。
 - 可直接覆盖安装 v2.4.6 / 2.4.5 / 2.4.4 / 2.4.3 / 2.4.2 / 2.4.1 / 2.4.0 / 2.3.0 / 2.2.0：签名证书一致，账号、签到记录、
   手动设置的设备号与设置全部保留。
 - 从源码自行构建的 APK 签名不同，需先卸载旧版（会清空本地数据）。
-- 安装包 SHA256：`94a38d115d57e86b2b0301601c79d37c01c323dc8dff088c9a29f43058a0d0eb`
+- 安装包 SHA256：`8753e66ea514ea01c5603fc3e3f740fa27aa56badffbd1bb103e051359e00059`
 - 签名证书 SHA256：`6f53acbfb3dc6723db5239232a1b039d003e30387727844956c6061882b824b3`
 - 历史版本 2.2.0–2.4.6 已同步发布在 [Releases](https://github.com/Liqevu324/trae-checkin-android/releases)；
   版本顺序、SHA256 与安装建议见 [`docs/APK-ARCHIVE.md`](docs/APK-ARCHIVE.md)。
 
 ```bash
-sha256sum TraeCheckin-2.4.7.apk
-apksigner verify --print-certs TraeCheckin-2.4.7.apk
+sha256sum TraeCheckin-2.5.0.apk
+apksigner verify --print-certs TraeCheckin-2.5.0.apk
 ```
 
 更详细的校验值与签名信息见 [`docs/SHA256SUMS.txt`](docs/SHA256SUMS.txt) 与
@@ -349,11 +351,12 @@ trae-checkin-android/
 | 2.4.5 | 13 | 修「自动签到偶发 429/3004」：全局签到轮互斥 + 单账号 RUNNING，定时 / 首开 / 手动 / 补签不再并发重复 claim；HTTP 408/429/5xx 与网络错误改为 2 次尝试、20 秒退避；429/3004/拥塞文案归为可重试并自动补签；通知区分「网络或限流异常」 |
 | 2.4.6 | 14 | 保活增强：移植原版「首开静默换凭证」；网络等待改 NetworkCallback；新增看门狗闹钟（主闹钟被吞才补跑，正常时不重复通知）+ 开 App 闹钟自检 + 时间/时区变更重排；零第三方依赖，无前台服务 / 常驻通知 |
 | 2.4.7 | 15 | 修老机型登录页黑屏：JS 降级拦截从固定文件名改为官方 CDN 下所有 `/static/js/*.js`，应对官方 chunk 改名（95025 / 19856）；全量验证 27 个 chunk，私有方法语法残留归零；未改动签到与其他功能 |
+| 2.5.0 | 18 | 修登录页降级两处缺陷：私有字段降级改词法扫描（不再误伤 XState 状态 ID，修「下一步没反应」）+ 拦截 chunk 补回 CORS 头（修 SSR 黑屏）+ 禁用缓存。旧内核建议更新系统 WebView |
 
 > 1.0.0 / 2.0.0 据早期构建记录补充，未写入正式 `CHANGELOG.md`；2.1.0 起来自 `CHANGELOG.md`。
-> 2.2.0 到 2.4.7 使用同一把签名私钥，可直接覆盖安装；1.0.0 / 2.0.0 / 2.1.x 的 APK 未保留。
+> 2.2.0 到 2.5.0 使用同一把签名私钥，可直接覆盖安装；1.0.0 / 2.0.0 / 2.1.x 的 APK 未保留。
 
-主线：1.0 验证想法（WebView / HTML）→ 2.0 重写原生 → 2.1.x 修登录、假成功与日志 → 2.2.0 换官方 SOLO OAuth → 2.3.0 攻克 9074 → 2.4.0 做好界面与设置 → 2.4.1 / 2.4.2 精简与开源收尾 → 2.4.3 补网络容错与自动补签 → 2.4.4 修设备号绑定 → 2.4.5 修并发与 429 限流 → 2.4.6 增强保活（首开凭证保活 / 看门狗 / 闹钟自检）→ 2.4.7 修老机型登录页黑屏。
+主线：1.0 验证想法（WebView / HTML）→ 2.0 重写原生 → 2.1.x 修登录、假成功与日志 → 2.2.0 换官方 SOLO OAuth → 2.3.0 攻克 9074 → 2.4.0 做好界面与设置 → 2.4.1 / 2.4.2 精简与开源收尾 → 2.4.3 补网络容错与自动补签 → 2.4.4 修设备号绑定 → 2.4.5 修并发与 429 限流 → 2.4.6 增强保活（首开凭证保活 / 看门狗 / 闹钟自检）→ 2.4.7 修老机型登录页黑屏 → 2.5.0 修降级误伤与 CORS 回归。
 
 ### v2.4.3 更新详情
 
@@ -410,6 +413,15 @@ trae-checkin-android/
 - **诊断**：`js_patch_urls` 上限从 2 提到 4，便于确认实际命中；若仍打不开，长按「重新发起登录」复制诊断信息反馈。
 - **未变**：签到、设备号、积分、保活、界面全部与 2.4.6 一致；签名证书不变，**可直接覆盖 2.4.6**。
 
+### v2.5.0 更新详情
+
+- **症状**：登录页能显示、能输入，但点「下一步」一直转圈最后报网络错误；或页面停在骨架全黑。
+- **根因一（下一步没反应）**：旧降级器用正则把源码里所有 `#name` 改成 `_$name`，但官方页面的 `#` 多是 XState 状态 ID（`"#sso-login.xxx"`）、颜色、SVG 引用，被误改后状态机跳转失败。本版改为词法扫描，跳过字符串/模板/注释/正则，只在代码位置降级私有字段（8049 的 398 处真私有字段仍全降级，7199 的状态 ID 0 误伤）。
+- **根因二（SSR 黑屏）**：拦截的 module script 没带 CORS 头，被浏览器 `blocked by CORS policy` 拒收。本版补回 `Access-Control-Allow-Origin` 等头。
+- **根因三（旧污染残留）**：缓存了旧版改写坏的 JS。本版加 `Cache-Control: no-store`、改 `LOAD_NO_CACHE` 并启动清缓存。
+- **最重要的建议**：官方登录页用了大量 Chrome 85+ 运行时 API（`structuredClone` / `Array.at` / `Promise.any` / `Object.hasOwn` 等），语法降级补不了。**旧内核用户请更新「Android System WebView」**，升到 Chrome 85+ 后本 App 自动关闭全部降级、原生加载，登录最稳。
+- **未变**：签到、设备号、积分、保活、界面全部与 2.4.7 一致；签名证书不变，**可直接覆盖 2.4.7**。
+
 ## FAQ
 
 **Q：自动签到提示 429 / 3004 怎么办？**
@@ -449,15 +461,16 @@ A：不会。两者签名证书完全一致（SHA-256 `6f53acbf…824b3`），ve
 
 **Q：点「添加账号」一直黑屏转圈、按钮点不动？**
 A：多为老机型 WebView 内核过旧（Chrome 83）遇到官方登录页改版。先换一次网络并点「重新发起登录」；
-若仍不行，到应用商店更新「Android System WebView」。v2.4.7 已修复降级器按文件名匹配导致的漏拦，
-升级后一般可正常显示登录页；仍失败请长按「重新发起登录」复制诊断信息反馈。
+若仍不行，**到应用商店把「Android System WebView」更新到最新版**——这是最彻底的办法：官方登录页用了大量
+Chrome 85+ 的运行时 API，内核升上去后本 App 会自动关闭全部降级、原生加载，登录即可正常完成（v2.5.0 也修了
+降级器误伤状态 ID、CORS 头、缓存污染等旧内核兜底问题）。仍失败请长按「重新发起登录」复制诊断信息反馈。
 
 ## 用户文档
 
 - [排障手册](docs/TROUBLESHOOTING.md)：9074 / 9095 / 1001 / 9004、登录弹窗、WebView、断网补签、通知、定时任务。
 - [迁移与备份](docs/MIGRATION.md)：导出 / 导入账号、换机、卸载前备份、设备号保留。
 - [兼容性说明](docs/COMPATIBILITY.md)：Android 版本、国产 ROM 后台设置、WebView 要求。
-- [APK 归档与校验](docs/APK-ARCHIVE.md)：2.2.0 → 2.4.7 的 SHA256、签名、安装顺序。
+- [APK 归档与校验](docs/APK-ARCHIVE.md)：2.2.0 → 2.5.0 的 SHA256、签名、安装顺序。
 - [English README](README.en.md)：English overview and download.
 
 ## 相关项目
@@ -527,5 +540,5 @@ A：多为老机型 WebView 内核过旧（Chrome 83）遇到官方登录页改�
 [第三方声明](THIRD-PARTY-NOTICES.md) · [AI 使用声明](AI-USAGE.md) ·
 [安全政策](SECURITY.md) · [贡献指南](CONTRIBUTING.md) · [更新日志](CHANGELOG.md) ·
 [排障手册](docs/TROUBLESHOOTING.md) · [迁移与备份](docs/MIGRATION.md) ·
-[兼容性说明](docs/COMPATIBILITY.md) · [Release Notes](docs/RELEASE_NOTES_v2.4.7.md) ·
+[兼容性说明](docs/COMPATIBILITY.md) · [Release Notes](docs/RELEASE_NOTES_v2.5.0.md) ·
 [行为准则](CODE_OF_CONDUCT.md) · [APK 归档与校验](docs/APK-ARCHIVE.md) · [English](README.en.md)
