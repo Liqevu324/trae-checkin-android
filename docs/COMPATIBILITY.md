@@ -3,7 +3,7 @@
 ## 系统要求
 
 - Android 7.0+（minSdk 24，targetSdk 34）。
-- 推荐 Android System WebView / Chrome 84+；Chrome 83 有内置语法降级，但仍建议更新。
+- 推荐 Android System WebView / Chrome 85+；Chrome 83/84 有内置语法降级兜底，但官方登录页依赖新内核运行时 API，仍建议更新。
 - 不需要 root、LSPosed、Xposed，也不需要电脑或本地服务器。
 
 ## 已验证范围
@@ -26,10 +26,10 @@
 
 ## WebView
 
-- 登录页是 React 应用，官方 JS 使用 ES2022 语法（私有方法、`??=`），需要 Chrome 84+。
-- App 对 Chrome 83 的 `8049.*.js` 做只读语法降级；但降级器只适配当前前端构建，官方换用新语法时可能失效。
-- 遇到「页面能看能输入、按钮点不动」或「网页脚本未能运行」：先更新 Android System WebView / Chrome，再重启 App。
-- 仍不行时，长按「重新发起登录」复制诊断信息（含 `js_patch` 与报错位置）反馈。
+- 登录页是 React 应用，官方 JS 已使用 Chrome 85+ 的运行时 API（`structuredClone`、`Array.at`、`Promise.any`、`Object.hasOwn` 等），语法降级与 polyfill 都无法完整补齐。
+- App 对 Chrome 83/84 保留兜底降级：按官方 CDN 全量匹配 `/static/js/*.js`，私有字段走词法扫描、逻辑赋值展开，并补 CORS 头、禁用缓存；但不保证一定成功。
+- 遇到「点下一步一直转圈 / 网络错误」「页面能看能输入、按钮点不动」或「网页脚本未能运行」：**先把 Android System WebView 更新到最新版**（应用商店或系统设置里的 WebView 实现），内核升到 Chrome 85+ 后 App 自动关闭降级、原生加载。
+- 更新后重启 App 再试；仍不行时长按「重新发起登录」复制诊断信息（含 `webview_core`、`js_patch` 与报错位置）反馈。
 
 ## 网络
 

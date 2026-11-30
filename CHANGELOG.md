@@ -5,9 +5,9 @@
 **修复登录页在旧内核（Chrome 83/84）上的降级缺陷；强烈建议旧内核用户更新系统 WebView。**
 
 - 私有字段降级由「正则全局替换」改为**词法扫描**：跳过字符串/模板/注释/正则，只在代码位置把 `#name` 改成 `_$name`。修复把 XState 状态 ID `"#sso-login.xxx"` 误改成 `_$sso-login` 导致点「下一步」没反应的问题（8049 的 398 处真私有字段仍全部降级，7199 的状态 ID/颜色/SVG 0 误伤）
-- 拦截降级的 chunk 补回 CORS 响应头（`Access-Control-Allow-Origin` 等），修复 2.4.8 引入的 module script 被拒收、页面停在 SSR 骨架的黑屏
+- 拦截降级的 chunk 补回 CORS 响应头（`Access-Control-Allow-Origin` 等），修复此前降级实现引入的 module script 被拒收、页面停在 SSR 骨架的黑屏
 - 拦截响应加 `Cache-Control: no-store`，WebView 缓存改 `LOAD_NO_CACHE` 并在启动时清缓存，避免旧版污染的脚本继续生效
-- 诊断新增 `cors:on` 标记
+- 诊断新增 `cors:on` 标记；`js_patch_urls` 记录上限 4 → 12，便于确认实际命中的 chunk
 - 重要：官方登录页已用大量 Chrome 85+ 运行时 API（structuredClone / Array.at / Promise.any / Object.hasOwn 等），语法降级无法补齐；最彻底的解法是更新「Android System WebView」内核，升到 85+ 后本 App 自动关闭全部降级、原生加载
 - 未改动签到、设备号、积分、保活、看门狗、界面与既有设置；签名未轮换，可直接覆盖 2.4.7
 

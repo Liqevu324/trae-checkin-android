@@ -203,9 +203,10 @@ SOLO 谱系，本项目在手机 WebView 内复刻了它：
    `POST https://api.trae.com.cn/cloudide/api/v3/trae/oauth/ExchangeToken` 换长期访问凭证，
    用**同一个设备号**调 `status` 校验，再把 `token / refreshToken / expiresAt / deviceId / machineId / uid`
    整份写入应用私有 `SharedPreferences`（`AccountStore`）。
-4. 授权页仍是 React + Modern.js 的 SSR 输出，按钮交互依赖 bundle hydrate。项目**不修改页面 DOM、不写入用户数据**，
-   唯一的 `HYDRATE_JS` 是只读探针；旧内核（Chrome/83）对 `8049.*.js` 的私有方法与 `??=` 会 SyntaxError，
-   由 `downgradeJs()` 在 `shouldInterceptRequest` 里做只读语法兼容改写（内核 ≥ 84 时不介入）。
+4. 授权页入口 `www.trae.cn/authorization` 会跳转到 `accounts.doubao.com/authorize`，页面是 React + Modern.js 的 SSR 输出，
+   按钮交互依赖 bundle hydrate。项目**不修改页面 DOM、不写入用户数据**，唯一的 `HYDRATE_JS` 是只读探针。
+   内核 < Chrome 85 时，`downgradeJs()` 在 `shouldInterceptRequest` 里对官方 CDN 下所有 `/static/js/*.js`
+   做只读语法兼容改写（私有字段词法降级、`??=` 展开、补 CORS 头）；内核 ≥ 85 时完全不介入，原生加载。
 
 ### 签到：对齐客户端请求契约
 
@@ -319,12 +320,12 @@ trae-checkin-android/
 - **导入 / 导出账号包含完整登录凭据**：导出的 JSON 等同于账号登录状态，
   App 在复制前会给出安全提示；请勿上传到公开仓库、网盘分享或聊天群。
   导入只追加账号、按 token / uid 去重，不会覆盖已有数据。
-- **旧版 WebView 内核兼容性**：登录页是 React 应用，官方 JS 用到 ES2022 语法（私有方法、`??=`），
-  需要 Chrome 84+。App 已内置自动语法降级（见「工作原理」第 1 条），Chrome 84 以下也能正常交互。
-  但降级器是针对当前前端构建适配的，若官方换用其他新语法，降级会失效 —— 此时页面会退回
-  「能看能输入、按钮点不动」的状态，App 会提示"网页脚本未能运行（WebView 内核 Chrome/x.y.z）"。
-  遇到这种情况，可先到应用商店更新「Android System WebView」（治本），并**长按「重新发起登录」按钮**
-  把诊断信息（含 `js_patch` 状态与报错位置）复制出来反馈给开发者。
+- **旧版 WebView 内核兼容性**：登录页是 React 应用，官方 JS 已用到 Chrome 85+ 的运行时 API
+  （`structuredClone` / `Array.at` / `Promise.any` / `Object.hasOwn` 等），语法降级补不了。
+  App 对 Chrome 83/84 保留了兜底降级（`#name` 词法扫描 + `??=` 展开 + CORS 头 + 禁用缓存，
+  见「工作原理」第 1 条），但不保证一定成功；最彻底的办法是把「Android System WebView」
+  更新到最新版，内核到 Chrome 85+ 后 App 会自动关闭全部降级、原生加载官方页面。
+  仍失败时**长按「重新发起登录」按钮**复制诊断信息（含 `js_patch` 与报错位置）反馈。
 - **第三方登录走 `window.open`**：抖音 / 苹果 / 企业账号登录会弹出授权页，App 用
   1×1 的隐藏 WebView 承接弹窗、并把首跳 URL 立刻转交主 WebView 展示；若某些机型上仍无法完成，
   建议使用手机号 + 验证码登录。
@@ -455,8 +456,8 @@ A：项目不使用 androidx / Material / 任何第三方库，纯 Android SDK �
 A：不会。看门狗只是保险：主闹钟当天已执行过就直接退出，不重复签到、不发第二条通知；
 只有主闹钟被系统丢弃时才会补跑一次。
 
-**Q：从 v2.4.5 升级到 v2.4.6 会丢账号吗？**
-A：不会。两者签名证书完全一致（SHA-256 `6f53acbf…824b3`），versionCode 由 13 升到 14，
+**Q：从 v2.4.7 升级到 v2.5.0 会丢账号吗？**
+A：不会。两者签名证书完全一致（SHA-256 `6f53acbf…824b3`），versionCode 由 15 升到 18，
 可直接覆盖安装，账号、日志、设备号与设置全部保留。
 
 **Q：点「添加账号」一直黑屏转圈、按钮点不动？**

@@ -16,7 +16,7 @@
 - 本版改为**词法扫描**：跳过字符串、模板串、注释、正则字面量，只在真正的代码位置降级私有字段。
   - 已验证：`8049.*.js` 的 398 处真私有字段全部正确降级；`7199.*.js` 的 XState 状态 ID / 颜色 / SVG 引用 0 处误伤。
 
-**2. 拦截降级的 chunk 补回 CORS 响应头（修 2.4.8 引入的 SSR 黑屏）**
+**2. 拦截降级的 chunk 补回 CORS 响应头（修此前降级实现的 SSR 黑屏）**
 
 - 官方 chunk 以 `<script type="module">` 加载，Chromium 会做 CORS 检查。旧版拦截后用不带响应头的方式返回，丢失了 CDN 原生的 `Access-Control-Allow-Origin: *`，脚本被 `blocked by CORS policy` 拒收，页面停在 SSR 骨架。
 - 本版补回 `Access-Control-Allow-Origin`（有 Origin 则反射并允许凭证，否则 `*`）、`Access-Control-Allow-Methods`、`Access-Control-Allow-Headers`。
@@ -27,13 +27,13 @@
 
 **4. 诊断信息更完整**
 
-- 新增 `cors:on` 标记，可直接确认 CORS 补头是否生效。
+- 新增 `cors:on` 标记，可直接确认 CORS 补头是否生效；`js_patch_urls` 记录上限 4 → 12，便于确认实际命中的 chunk。
 
 ## 验证
 
 - 用官方真实 chunk 实测：私有字段扫描器在 `8049`（398 处）与 `7199`（XState/颜色/SVG）上均正确，`#sso-login` 状态 ID 原样保留。
 - 实测 CDN 原生响应确认带 `access-control-allow-origin: *`，据此确定补头策略。
-- 签名证书未轮换，versionCode 17 → 18，可直接覆盖 2.4.7。
+- 签名证书未轮换，versionCode 15 → 18，可直接覆盖 2.4.7。
 
 ## 安装
 
